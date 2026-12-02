@@ -74,12 +74,26 @@ button,input,select{font:inherit;color:inherit}
 .tok{width:clamp(9px,1.6vw,14px);height:clamp(9px,1.6vw,14px);border-radius:50%;border:2px solid #fff}
 .center{grid-column:2/7;grid-row:2/7;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.6rem;text-align:center;padding:.5rem}
 .center .who{font-size:clamp(1rem,.6rem + 1.6vw,1.5rem);font-weight:700;letter-spacing:-.03em}
-.die{width:clamp(56px,9vw,84px);height:clamp(56px,9vw,84px)}
-.die rect{fill:var(--card);stroke:var(--s900);stroke-width:3}
-.die circle{fill:var(--s900)}
-.die.roll{animation:shake .45s var(--ease)}
-@keyframes shake{25%{transform:rotate(-12deg)}50%{transform:rotate(10deg)}75%{transform:rotate(-6deg)}}
-@media (prefers-reduced-motion:reduce){.die.roll{animation:none}}
+/* 3D 주사위: 정육면체가 굴러가다 멈춥니다 (JS가 매 프레임 transform을 바꿈) */
+#dieBox{width:100%}
+.scene{--ds:clamp(56px,9vw,84px);position:relative;width:100%;height:calc(var(--ds)*2);perspective:900px;perspective-origin:50% 35%}
+.cube{position:absolute;left:50%;top:50%;width:var(--ds);height:var(--ds);margin:calc(var(--ds)/-2) 0 0 calc(var(--ds)/-2);transform-style:preserve-3d;
+  transform:translateZ(calc(var(--ds)/-2)) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
+.face{position:absolute;inset:0}
+.face svg{display:block;width:100%;height:100%}
+.face rect{fill:var(--card);stroke:var(--s900);stroke-width:3}
+.face circle{fill:var(--s900)}
+.face .sh{position:absolute;inset:0;border-radius:14%;background:#000;opacity:.09;pointer-events:none}
+.f1{transform:translateZ(calc(var(--ds)/2))}
+.f6{transform:rotateY(180deg) translateZ(calc(var(--ds)/2))}
+.f3{transform:rotateY(90deg) translateZ(calc(var(--ds)/2))}
+.f4{transform:rotateY(-90deg) translateZ(calc(var(--ds)/2))}
+.f2{transform:rotateX(90deg) translateZ(calc(var(--ds)/2))}
+.f5{transform:rotateX(-90deg) translateZ(calc(var(--ds)/2))}
+.dshadow{position:absolute;left:50%;top:calc(50% + var(--ds)*.58);width:var(--ds);height:calc(var(--ds)*.22);margin-left:calc(var(--ds)/-2);border-radius:50%;background:rgba(0,0,0,.3);filter:blur(5px)}
+.rolling-dots::after{content:"";animation:dots 1.2s steps(4,end) infinite}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media (prefers-reduced-motion:reduce){.rolling-dots::after{animation:none;content:"..."}}
 .legend{display:flex;flex-wrap:wrap;gap:.35rem .8rem;justify-content:center;margin-top:.6rem;font-size:.8rem;color:var(--s600)}
 .legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:3px;vertical-align:-.1rem;margin-right:.25rem}
 
@@ -296,8 +310,19 @@ $('againBtn').onclick = () => newGame(G.players.map(p => p.nm));
 $('resetBtn').onclick = () => { $('end').classList.add('hidden'); $('setup').classList.remove('hidden'); };
 
 // ---------- 그리기 ----------
-function dieSVG(n){
-  return `<svg class="die" viewBox="0 0 100 100" role="img" aria-label="주사위 ${n}"><rect x="4" y="4" width="92" height="92" rx="16"/>${PIPS[n].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="8"/>`).join('')}</svg>`;
+// 각 눈이 정면에 오도록 돌리는 각도 [X축, Y축]. 마주 보는 면의 합은 7
+const REST = {1:[0,0], 2:[-90,0], 3:[0,-90], 4:[0,90], 5:[90,0], 6:[0,180]};
+// 면 1~6의 바깥쪽 방향(x,y,z). 위쪽이 -y. 굴러가는 동안 면마다 밝기를 달리 하는 데 씁니다
+const FACE_N = [[0,0,1],[0,-1,0],[1,0,0],[-1,0,0],[0,1,0],[0,0,-1]];
+const LIGHT = [-.35,-.6,.72];
+const ROLL_MS = 6500;   // 주사위가 굴러가는 시간(밀리초). 5000~10000 사이로 바꿀 수 있어요
+function faceSVG(n){
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><rect x="2" y="2" width="96" height="96" rx="14"/>${PIPS[n].map(([x,y]) => `<circle cx="${x}" cy="${y}" r="8"/>`).join('')}</svg>`;
+}
+function dieHTML(n){
+  const [rx, ry] = REST[n];
+  return `<div class="scene" role="img" aria-label="주사위 ${n}"><div class="dshadow"></div>
+    <div class="cube" style="--rx:${rx}deg;--ry:${ry}deg">${[1,2,3,4,5,6].map(i => `<div class="face f${i}">${faceSVG(i)}<i class="sh"></i></div>`).join('')}</div></div>`;
 }
 function render(){
   const p = cur();
@@ -312,14 +337,14 @@ function render(){
   });
   const c = document.createElement('div'); c.className = 'center'; c.id = 'center';
   c.innerHTML = `<div class="who"><i class="tok" style="display:inline-block;background:${p.color};vertical-align:middle"></i> ${esc(p.nm)} 차례</div>
-    <div id="dieBox">${dieSVG(G.lastDie || 1)}</div>
+    <div id="dieBox">${dieHTML(G.lastDie || 1)}</div>
     <div class="muted small">${p.rolls} / ${G.rounds}번 굴림</div>`;
   b.appendChild(c);
 
   $('players').innerHTML = G.players.map((q, i) => `<button class="pcard${i === G.turn ? ' now' : ''}${i === view ? ' sel' : ''}" data-i="${i}" aria-label="${esc(q.nm)} 용돈기입장 보기">
     <span class="nm"><i class="tok" style="background:${q.color}"></i>${esc(q.nm)}</span>
     <dl><dt>위치</dt><dd>${SQ[q.pos].n} 칸</dd><dt>지갑</dt><dd>${won(q.wallet)}</dd><dt>저금통</dt><dd>${won(q.bank)}</dd><dt>기부</dt><dd>${won(q.gave)}</dd></dl></button>`).join('');
-  $('players').querySelectorAll('.pcard').forEach(el => el.onclick = () => { view = +el.dataset.i; render(); $('players').querySelector(`[data-i="${view}"]`).focus(); });
+  $('players').querySelectorAll('.pcard').forEach(el => el.onclick = () => { if (G.rolling) return; view = +el.dataset.i; render(); $('players').querySelector(`[data-i="${view}"]`).focus(); });
 
   const v = G.players[view];
   $('ledgerTitle').textContent = v.nm + '의 용돈기입장';
@@ -338,24 +363,100 @@ function showRoll(){
 }
 
 // ---------- 차례 진행 ----------
+// 주사위가 데굴데굴 굴러가다 서서히 멈춥니다. 나올 눈(n)은 미리 정해 두고, 마지막에 그 눈이 정면으로 옵니다.
+function tumble(n, done){
+  const scene = document.querySelector('#dieBox .scene');
+  const cube = scene.querySelector('.cube'), shadow = scene.querySelector('.dshadow');
+  const shades = [...scene.querySelectorAll('.sh')];
+  const s = cube.offsetWidth, W = scene.clientWidth;
+  const [rx0, ry0] = REST[n];
+  const rnd = (a, b) => a + Math.random() * (b - a), sgn = () => Math.random() < .5 ? -1 : 1;
+  // 마지막 각도가 정확히 눈금 면이 되도록 360도의 배수만큼만 더 돌립니다
+  const ax = Math.round(rnd(4, 6)) * 360 * sgn(), ay = Math.round(rnd(4, 6)) * 360 * sgn(), az = Math.round(rnd(1, 2)) * 360 * sgn();
+  const slide = W * .36 * sgn(), hop = s * .6, bounces = 6;
+  const t0 = performance.now();
+  let raf = 0, finished = false;
+  const finish = () => {
+    if (finished) return; finished = true;
+    cancelAnimationFrame(raf); G.skipRoll = null;
+    cube.style.transform = ''; shadow.style.transform = ''; shadow.style.opacity = '';   // CSS의 정지 상태(정면)로
+    shades.forEach(el => el.style.opacity = '');
+    done();
+  };
+  G.skipRoll = finish;
+  const frame = now => {
+    const t = Math.min(1, (now - t0) / ROLL_MS);
+    const e = 1 - Math.pow(1 - t, 3);                      // 처음엔 빠르게, 끝에서 천천히 멈춤
+    const rx = rx0 + ax * (1 - e), ry = ry0 + ay * (1 - e), rz = az * (1 - e);
+    const x = slide * Math.pow(1 - t, 2.2);                // 한쪽에서 굴러 들어와 가운데에서 멈춤
+    const h = hop * Math.pow(1 - t, 1.5) * Math.abs(Math.sin(Math.PI * bounces * Math.pow(t, 1.5)));   // 튕길 때마다 낮아지는 높이
+    cube.style.transform = `translate3d(${x.toFixed(1)}px,${(-h).toFixed(1)}px,${(-s / 2 + h * .6).toFixed(1)}px) rotateZ(${rz.toFixed(1)}deg) rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg)`;
+    shadow.style.transform = `translateX(${x.toFixed(1)}px) scale(${(1 - .45 * h / hop).toFixed(3)})`;
+    shadow.style.opacity = (1 - .6 * h / hop).toFixed(3);
+    // 면마다 빛을 받는 정도가 달라 입체감이 납니다
+    const R = d => [Math.cos(d * Math.PI / 180), Math.sin(d * Math.PI / 180)];
+    const [cx, sx] = R(rx), [cy, sy] = R(ry), [cz, sz] = R(rz);
+    FACE_N.forEach(([nx, ny, nz], i) => {
+      const x1 = nx * cy + nz * sy, z1 = -nx * sy + nz * cy;
+      const y2 = ny * cx - z1 * sx, z2 = ny * sx + z1 * cx;
+      const x3 = x1 * cz - y2 * sz, y3 = x1 * sz + y2 * cz;
+      const d = x3 * LIGHT[0] + y3 * LIGHT[1] + z2 * LIGHT[2];
+      shades[i].style.opacity = (.32 * (1 - Math.max(0, d))).toFixed(3);
+    });
+    if (t < 1) raf = requestAnimationFrame(frame); else finish();
+  };
+  raf = requestAnimationFrame(frame);
+}
+
 function roll(){
-  if (G.busy) return; G.busy = true;
-  $('rollBtn').disabled = true;
+  if (G.busy) return; G.busy = true; G.rolling = true;
   const n = 1 + Math.floor(Math.random() * 6);
   G.lastDie = n;
-  const box = $('dieBox'); box.innerHTML = dieSVG(n); box.firstChild.classList.add('roll');
   const p = cur(); p.rolls++;
   const k = p.rolls + '번';
-  let step = 0, passed = false;
   const fast = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const tick = () => {
-    p.pos = (p.pos + 1) % SQ.length; step++;
-    if (p.pos === 0 && step < n) passed = true;   // 출발 칸을 지나감 (도착은 칸에서 처리)
-    render();
-    if (step < n) setTimeout(tick, fast ? 0 : 220);
-    else setTimeout(() => land(p, k, passed), fast ? 0 : 300);
+  setEvent(`<p class="title">${esc(p.nm)}, 주사위가 굴러가요<span class="rolling-dots"></span></p>
+    <p class="muted small" style="margin:0">어떤 눈이 나올까요? 두근두근!</p>
+    <div class="choices"><button class="btn sec" id="skipBtn">바로 결과 보기</button></div>`);
+  $('skipBtn').onclick = () => G.skipRoll && G.skipRoll();
+  const move = () => {
+    G.rolling = false;
+    setEvent(`<p class="title">주사위 눈 ${n}!</p><p class="muted small" style="margin:0">말을 ${n}칸 옮겨요.</p>`);
+    let step = 0, passed = false;
+    const tick = () => {
+      p.pos = (p.pos + 1) % SQ.length; step++;
+      if (p.pos === 0 && step < n) passed = true;   // 출발 칸을 지나감 (도착은 칸에서 처리)
+      render();
+      if (step < n) setTimeout(tick, fast ? 0 : 220);
+      else setTimeout(() => land(p, k, passed), fast ? 0 : 300);
+    };
+    setTimeout(tick, fast ? 0 : 700);
   };
-  setTimeout(tick, fast ? 0 : 450);
+  setTimeout(() => { if (G.rolling) $('skipBtn')?.focus({preventScroll:true}); }, 400);
+  if (fast) return flicker(n, move);
+  $('dieBox').innerHTML = dieHTML(n);
+  tumble(n, move);
+}
+
+// '동작 줄이기' 설정일 때: 굴러가는 움직임 없이, 주사위 눈만 점점 느리게 바뀌다가 멈춥니다 (5초)
+function flicker(n, done){
+  const box = $('dieBox'), total = 5000, t0 = performance.now();
+  let last = 0, timer = 0, finished = false;
+  const finish = () => {
+    if (finished) return; finished = true;
+    clearTimeout(timer); G.skipRoll = null;
+    box.innerHTML = dieHTML(n);
+    done();
+  };
+  G.skipRoll = finish;
+  const step = () => {
+    const el = performance.now() - t0;
+    if (el >= total) return finish();
+    let v; do { v = 1 + Math.floor(Math.random() * 6); } while (v === last);
+    last = v; box.innerHTML = dieHTML(v);
+    timer = setTimeout(step, 350 + 450 * el / total);   // 0.35초 → 0.8초로 느려짐 (깜빡임이 빠르지 않게)
+  };
+  step();
 }
 
 // 기록 한 줄 남기기. 계산 모드면 남은 돈을 물어볼 때까지 ok=false
